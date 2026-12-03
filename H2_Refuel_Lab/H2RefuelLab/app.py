@@ -409,7 +409,7 @@ if ss.get("show_guide", True):
 <div class="step"><div class="n">1</div><span class="t">Watch</span><span>The <b>Control room</b> tab replays the fill. Use Play, Pause, the slider and the speed menu under the scene.</span></div>
 <div class="step"><div class="n">2</div><span class="t">Change things</span><span>Click any part of the station drawing (the precooler, the valve, the tank…) or use the <b>control panel</b> on the left.</span></div>
 <div class="step"><div class="n">3</div><span class="t">Read the result</span><span>The pill at the top right says if the fill was safe. The cards show time, hottest gas, fuel and energy.</span></div>
-<div class="step"><div class="n">4</div><span class="t">Dig deeper</span><span>The tabs across the top hold graphs, the safety map, every equation, a fault drill and more. Each one starts with "Try this".</span></div>
+<div class="step"><div class="n">4</div><span class="t">Dig deeper</span><span>The tabs across the top hold graphs, the safety map, every equation, a fault drill and more. Press <b>▶ Play</b> under any chart to animate it.</span></div>
 <div class="step"><div class="n">5</div><span class="t">Take a challenge</span><span>Switch <b>Lab mode</b> (top of the left panel) to <b>Mission</b> for 10 scored engineering challenges.</span></div>
 </div></div>""", unsafe_allow_html=True)
     g1, g2, _ = st.columns([1, 1.3, 5])
@@ -595,34 +595,34 @@ with T[3]:
 # ---- Plots --------------------------------------------------------------------
 with T[1]:
     intro("The same run as plots over time, or as P–v, T–s and P–T state diagrams (the views from class).",
-          "switch to the <b>T–s diagram</b>: entropy falls during a fill because cold gas is pushed in and heat leaves through the wall.")
+          "press <b>▶ Play</b> under a chart to watch it draw itself, then switch to the <b>T–s diagram</b> and play it: entropy falls as cold gas is pushed in.")
     view = st.radio("View", ["Time plots", "P–v diagram", "T–s diagram", "P–T diagram"], horizontal=True,
                     label_visibility="collapsed")
     if view == "Time plots":
-        st.plotly_chart(P.fig_time(r), width="stretch")
+        st.plotly_chart(P.animate_time(P.fig_time(r)), width="stretch")
         st.markdown('<p class="note">Dotted orange lines mark a fault, the grey dotted line marks the end of the process '
                     '(anything after it is the valve-shut soak). Red dashed lines are the safety limits.</p>', unsafe_allow_html=True)
     elif view == "P–v diagram":
-        st.plotly_chart(P.fig_state(r, "P-v"), width="stretch")
+        st.plotly_chart(P.animate_path(P.fig_state(r, "P-v"), r.t), width="stretch")
         st.markdown('<p class="note">Filling compresses the gas toward small specific volume. The path crosses the '
                     'isotherms because the gas heats up as it is compressed: flow work from the incoming hydrogen turns into internal energy.</p>',
                     unsafe_allow_html=True)
     elif view == "T–s diagram":
-        st.plotly_chart(P.fig_state(r, "T-s"), width="stretch")
+        st.plotly_chart(P.animate_path(P.fig_state(r, "T-s"), r.t), width="stretch")
         st.markdown('<p class="note">Entropy of the gas in the tank. During a fill it falls (cold, low-entropy hydrogen is '
                     'mixed in and heat leaves through the wall); an insulated blowdown would be a vertical line, because the gas '
                     'left behind expands isentropically.</p>', unsafe_allow_html=True)
     else:
-        st.plotly_chart(P.fig_opmap(r), width="stretch")
+        st.plotly_chart(P.animate_path(P.fig_opmap(r), r.t, name="This run"), width="stretch")
 
 # ---- Operating map -------------------------------------------------------------
 with T[2]:
     intro("Where the tank's pressure and temperature went, compared with the safe window. Green is safe, amber is a warning, "
           "touching the red box trips the station.",
-          "open <b>Safety limits</b> in the left panel, lower the maximum gas temperature to 75 °C, and see the run trip.")
+          "press <b>▶ Play</b> to watch the tank's state move through the zones, then lower the maximum gas temperature to 75 °C in <b>Safety limits</b> and play it again.")
     c1, c2 = st.columns([2.3, 1])
     with c1:
-        st.plotly_chart(P.fig_opmap(r), width="stretch")
+        st.plotly_chart(P.animate_path(P.fig_opmap(r), r.t, name="This run"), width="stretch")
     with c2:
         Tc, Pm = r.T_C, r.P_MPa
         warn_mask = (Tc > Tmax_lim - 5) | (Tc < Tmin_lim + 5) | (Pm > WARN_P_FRAC * p_now.P_max / 1e6)
@@ -727,7 +727,7 @@ with T[4]:
                 "Correct?": ["✓" if pred["q1"] == a1 else "✗", "✓" if pred["q2"] == a2 else "✗", f"off by {err:.1f} °C"],
             }), hide_index=True, width="stretch")
             st.markdown(f'<div class="verdict"><b>Why:</b> {FAULT_PHYSICS[fkind]}</div>', unsafe_allow_html=True)
-            st.plotly_chart(P.fig_time(r, ref=rb, ref_label="Same run, no fault"), width="stretch")
+            st.plotly_chart(P.animate_time(P.fig_time(r, ref=rb, ref_label="Same run, no fault")), width="stretch")
         else:
             st.info("Make your prediction above to reveal the comparison.")
 
@@ -754,7 +754,7 @@ with T[5]:
         st.markdown('<p class="note">Manual uses your valve opening, Fixed ramp uses your ramp rate, Adaptive uses your setpoint. '
                     'Save a run as A, change anything in the sidebar, and A stays on the chart for comparison.</p>',
                     unsafe_allow_html=True)
-    st.plotly_chart(P.fig_strategies(runs), width="stretch")
+    st.plotly_chart(P.animate_time(P.fig_strategies(runs)), width="stretch")
     rows = []
     for lab, rr, _ in runs:
         rows.append({"Strategy": lab, "Time (s)": round(rr.t_end_process), "Peak T (°C)": round(rr.T_C.max(), 1),
@@ -797,7 +797,7 @@ with T[6]:
           "compare the final pressures in the table. The ideal-gas model thinks the tank is full at about 52 MPa.")
     st.markdown("#### Ideal gas vs. real gas: same hydrogen, two answers")
     er = {k: run(key_of(dict(UI, eos=k))) for k in ["ideal", "coolprop"]}
-    st.plotly_chart(P.fig_eos(er), width="stretch")
+    st.plotly_chart(P.animate_time(P.fig_eos(er)), width="stretch")
     rows = []
     for k, rr in er.items():
         rows.append({"Model": get_eos(k).name, "Ends at (s)": round(rr.t_end_process), "Final P (MPa)": round(at_end(rr, rr.P_MPa), 1),
@@ -850,7 +850,7 @@ with ADV[0]:
         c[1].metric("Uncertainty (1σ)", f"± {s_end:.2f} L")
         c[2].metric("Estimated capacity", f"{sid.cap_est[-1]:.2f} kg", f"true {sid.cap_true:.2f} kg", delta_color="off")
         c[3].metric("Locked within 2% after", f"{t2:.0f} s" if t2 is not None else "not yet")
-        st.plotly_chart(P.fig_sysid(sid), width="stretch")
+        st.plotly_chart(P.animate_time(P.fig_sysid(sid)), width="stretch")
         st.markdown(r"""<p class="note">Real stations often can't talk to the car, so they don't know how big the tank is. This lab
         lets the station work it out during the fill from its own noisy sensors (pressure ±0.1 MPa, temperature ±0.5 °C, mass meter ±0.5%).
         Mass conservation says the hydrogen dispensed so far equals what's in the tank now minus what was there at the start:</p>""",
@@ -868,7 +868,7 @@ with ADV[1]:
     c[1].metric("Worst gas energy residual", f"{res['gas_energy']:.1e}")
     c[2].metric("Worst total energy residual", f"{res['total_energy']:.1e}")
     c1, c2 = st.columns([3, 2])
-    c1.plotly_chart(P.fig_residuals(r), width="stretch")
+    c1.plotly_chart(P.animate_time(P.fig_residuals(r)), width="stretch")
     y = r.y
     with c2:
         st.markdown("##### Accounting at the end of the run")
@@ -961,6 +961,10 @@ with T[8]:
 - **Click any part of the drawing** to change it or break it: storage bank, precooler, control valve, filter (FT),
   controller (TC), dispenser, car, tank, tank inlet, and the car's data link. A dashed outline shows what's clickable.
 - Under the scene, the **live equations** show the mass and energy balances with the numbers at the current moment. For trends over time, see the **Graphs** and **Operating map** tabs.
+
+**Animated charts**
+- Every chart that changes over time has **▶ Play**, **❚❚ Pause** and **▶ Resume** buttons and a time slider underneath it.
+- Play always starts from the beginning; Resume continues from where you paused. Drag the slider to jump to any moment.
 
 **Missions**
 - Set **Lab mode** to **Mission** and pick one. The mission fixes some settings (greyed out) and leaves you the ones to tune.
