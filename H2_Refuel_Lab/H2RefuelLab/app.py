@@ -449,7 +449,7 @@ with T[0]:
 - **Particles in the pipes and hose** move with the mass flow. The valve stem, chiller fan, relief valve and vent stack all follow the solution.
 - **PT, TT, FT and TC** are P&ID instrument tags: pressure, temperature and flow transmitters, plus the temperature controller. The dashed line is the control signal.
 - **Click any part of the station** (storage bank, precooler, valve, filter, controller, dispenser, car, tank, inlet, data link) to change its settings or inject a fault. The sidebar updates to match.
-- Under the scene, switch between **Live equations** and **Time history** to see the balances or the trends at the current moment.
+- Under the scene, the **live equations** show the mass and energy balances with the numbers at the current moment. For trends over time, see the **Graphs** and **Operating map** tabs.
 """)
 
 # ---- Equations --------------------------------------------------------------------
@@ -960,7 +960,7 @@ with T[8]:
 - **Play / Pause / Restart**, the **slider** and the **speed** menu control the replay. At 1× a whole fill plays in about 20 seconds.
 - **Click any part of the drawing** to change it or break it: storage bank, precooler, control valve, filter (FT),
   controller (TC), dispenser, car, tank, tank inlet, and the car's data link. A dashed outline shows what's clickable.
-- Under the scene, switch between **Live equations** and **Time history** to see the balances or the trends at the current moment.
+- Under the scene, the **live equations** show the mass and energy balances with the numbers at the current moment. For trends over time, see the **Graphs** and **Operating map** tabs.
 
 **Missions**
 - Set **Lab mode** to **Mission** and pick one. The mission fixes some settings (greyed out) and leaves you the ones to tune.
