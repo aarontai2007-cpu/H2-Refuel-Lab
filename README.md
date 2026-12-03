@@ -2,7 +2,7 @@
 
 An interactive transient-thermodynamics lab built around a real system: refueling (and defueling) the hydrogen tanks of a **2nd-generation Toyota Mirai** at an **SAE J2601 H70-T40** station. AME 310 Advanced Interactive Project, Aaron Tai, USC.
 
-**Live app:** _paste your Streamlit link here_
+**Live app:** https://h2-refuel-lab-erh2q6yuqsqkkmkj6nefwg.streamlit.app/
 
 ## What it does
 
