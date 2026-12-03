@@ -556,7 +556,7 @@ with T[3]:
              [r"f_{lin}=x,\qquad f_{=\%}=R^{\,x-1}\ (R=30),\qquad f_{quick}=\sqrt{x}",
               r"\frac{1}{(C_dA)^2_{eff}} = \frac{1}{(C_dA)^2_{valve}} + \frac{1}{(C_dA)^2_{nozzle}}",
               rf"x={op_:.2f}:\ f = {valve_area_fraction(op_, p_now.valve_type):.3f}\ \text{{({VALVE_TYPES[p_now.valve_type].split(' (')[0].lower()})}},\quad (C_dA)_{{eff}} = {cda_*1e6:.2f}\ \text{{mm}}^2"])
-        st.plotly_chart(P.fig_valve_trims(op_, p_now.valve_type), width="stretch")
+        st.plotly_chart(P.fig_valve_trims(op_, p_now.valve_type), width="stretch", key="chart_1")
         card("10. Heat transfer from the gas to the wall",
              "The inlet jet stirs the gas. Jet-driven convection scales with the jet Reynolds number, so the injector "
              "geometry (diameter d, number of holes n) sets how fast heat reaches the liner.",
@@ -567,7 +567,7 @@ with T[3]:
               rf"\dot Q_{{gw}} = {hi_:.0f}\times{veh.area_inner:.2f}\times({T_:.1f}-{Tw_:.1f}) = {Q_/1e3:.2f}\ \text{{kW}}",
               rf"\dot Q_{{ls}} = {Qls_/1e3:.2f}\ \text{{kW}},\qquad \dot Q_{{sa}} = {Qwa_/1e3:.3f}\ \text{{kW}}"],
              f"Injector: {inl['name'].lower()}.")
-        st.plotly_chart(P.fig_inlets(), width="stretch")
+        st.plotly_chart(P.fig_inlets(), width="stretch", key="chart_2")
         card("11. Thermal stratification (hot spot)",
              "A slow, low-momentum inlet doesn't mix the tank, so hot gas collects at the far end. The safety limit applies "
              "to the hottest gas, not the average.",
@@ -599,21 +599,21 @@ with T[1]:
     view = st.radio("View", ["Time plots", "P–v diagram", "T–s diagram", "P–T diagram"], horizontal=True,
                     label_visibility="collapsed")
     if view == "Time plots":
-        st.plotly_chart(P.animate_time(P.fig_time(r)), width="stretch")
+        st.plotly_chart(P.animate_time(P.fig_time(r)), width="stretch", key="chart_3")
         st.markdown('<p class="note">Dotted orange lines mark a fault, the grey dotted line marks the end of the process '
                     '(anything after it is the valve-shut soak). Red dashed lines are the safety limits.</p>', unsafe_allow_html=True)
     elif view == "P–v diagram":
-        st.plotly_chart(P.animate_path(P.fig_state(r, "P-v"), r.t), width="stretch")
+        st.plotly_chart(P.animate_path(P.fig_state(r, "P-v"), r.t), width="stretch", key="chart_4")
         st.markdown('<p class="note">Filling compresses the gas toward small specific volume. The path crosses the '
                     'isotherms because the gas heats up as it is compressed: flow work from the incoming hydrogen turns into internal energy.</p>',
                     unsafe_allow_html=True)
     elif view == "T–s diagram":
-        st.plotly_chart(P.animate_path(P.fig_state(r, "T-s"), r.t), width="stretch")
+        st.plotly_chart(P.animate_path(P.fig_state(r, "T-s"), r.t), width="stretch", key="chart_5")
         st.markdown('<p class="note">Entropy of the gas in the tank. During a fill it falls (cold, low-entropy hydrogen is '
                     'mixed in and heat leaves through the wall); an insulated blowdown would be a vertical line, because the gas '
                     'left behind expands isentropically.</p>', unsafe_allow_html=True)
     else:
-        st.plotly_chart(P.animate_path(P.fig_opmap(r), r.t, name="This run"), width="stretch")
+        st.plotly_chart(P.animate_path(P.fig_opmap(r), r.t, name="This run"), width="stretch", key="chart_6")
 
 # ---- Operating map -------------------------------------------------------------
 with T[2]:
@@ -622,7 +622,7 @@ with T[2]:
           "press <b>▶ Play</b> to watch the tank's state move through the zones, then lower the maximum gas temperature to 75 °C in <b>Safety limits</b> and play it again.")
     c1, c2 = st.columns([2.3, 1])
     with c1:
-        st.plotly_chart(P.animate_path(P.fig_opmap(r), r.t, name="This run"), width="stretch")
+        st.plotly_chart(P.animate_path(P.fig_opmap(r), r.t, name="This run"), width="stretch", key="chart_7")
     with c2:
         Tc, Pm = r.T_C, r.P_MPa
         warn_mask = (Tc > Tmax_lim - 5) | (Tc < Tmin_lim + 5) | (Pm > WARN_P_FRAC * p_now.P_max / 1e6)
@@ -727,7 +727,7 @@ with T[4]:
                 "Correct?": ["✓" if pred["q1"] == a1 else "✗", "✓" if pred["q2"] == a2 else "✗", f"off by {err:.1f} °C"],
             }), hide_index=True, width="stretch")
             st.markdown(f'<div class="verdict"><b>Why:</b> {FAULT_PHYSICS[fkind]}</div>', unsafe_allow_html=True)
-            st.plotly_chart(P.animate_time(P.fig_time(r, ref=rb, ref_label="Same run, no fault")), width="stretch")
+            st.plotly_chart(P.animate_time(P.fig_time(r, ref=rb, ref_label="Same run, no fault")), width="stretch", key="chart_8")
         else:
             st.info("Make your prediction above to reveal the comparison.")
 
@@ -754,7 +754,7 @@ with T[5]:
         st.markdown('<p class="note">Manual uses your valve opening, Fixed ramp uses your ramp rate, Adaptive uses your setpoint. '
                     'Save a run as A, change anything in the sidebar, and A stays on the chart for comparison.</p>',
                     unsafe_allow_html=True)
-    st.plotly_chart(P.animate_time(P.fig_strategies(runs)), width="stretch")
+    st.plotly_chart(P.animate_time(P.fig_strategies(runs)), width="stretch", key="chart_9")
     rows = []
     for lab, rr, _ in runs:
         rows.append({"Strategy": lab, "Time (s)": round(rr.t_end_process), "Peak T (°C)": round(rr.T_C.max(), 1),
@@ -773,8 +773,8 @@ with T[5]:
                 rows_s, front = run_sweep(sweep_key)
             ss.sweep_key = sweep_key
             c1, c2 = st.columns(2)
-            c1.plotly_chart(P.fig_sweep(rows_s), width="stretch")
-            c2.plotly_chart(P.fig_pareto(rows_s, front), width="stretch")
+            c1.plotly_chart(P.fig_sweep(rows_s), width="stretch", key="chart_10")
+            c2.plotly_chart(P.fig_pareto(rows_s, front), width="stretch", key="chart_11")
             feas = [x for x in rows_s if x["feasible"]]
             if feas:
                 fastest = min(feas, key=lambda x: x["time_s"])
@@ -797,7 +797,7 @@ with T[6]:
           "compare the final pressures in the table. The ideal-gas model thinks the tank is full at about 52 MPa.")
     st.markdown("#### Ideal gas vs. real gas: same hydrogen, two answers")
     er = {k: run(key_of(dict(UI, eos=k))) for k in ["ideal", "coolprop"]}
-    st.plotly_chart(P.animate_time(P.fig_eos(er)), width="stretch")
+    st.plotly_chart(P.animate_time(P.fig_eos(er)), width="stretch", key="chart_12")
     rows = []
     for k, rr in er.items():
         rows.append({"Model": get_eos(k).name, "Ends at (s)": round(rr.t_end_process), "Final P (MPa)": round(at_end(rr, rr.P_MPa), 1),
@@ -823,7 +823,7 @@ with T[6]:
         The real-gas model is the NIST reference equation for hydrogen (Leachman et al.), evaluated with CoolProp.</div>""",
                     unsafe_allow_html=True)
     c1, c2 = st.columns([3, 2])
-    c1.plotly_chart(P.fig_Z(), width="stretch")
+    c1.plotly_chart(P.fig_Z(), width="stretch", key="chart_13")
     acc = eos_accuracy()
     with c2:
         st.markdown("##### Density at 70 MPa, 15 °C (the 100% SOC point)")
@@ -850,7 +850,7 @@ with ADV[0]:
         c[1].metric("Uncertainty (1σ)", f"± {s_end:.2f} L")
         c[2].metric("Estimated capacity", f"{sid.cap_est[-1]:.2f} kg", f"true {sid.cap_true:.2f} kg", delta_color="off")
         c[3].metric("Locked within 2% after", f"{t2:.0f} s" if t2 is not None else "not yet")
-        st.plotly_chart(P.animate_time(P.fig_sysid(sid)), width="stretch")
+        st.plotly_chart(P.animate_time(P.fig_sysid(sid)), width="stretch", key="chart_14")
         st.markdown(r"""<p class="note">Real stations often can't talk to the car, so they don't know how big the tank is. This lab
         lets the station work it out during the fill from its own noisy sensors (pressure ±0.1 MPa, temperature ±0.5 °C, mass meter ±0.5%).
         Mass conservation says the hydrogen dispensed so far equals what's in the tank now minus what was there at the start:</p>""",
@@ -868,7 +868,7 @@ with ADV[1]:
     c[1].metric("Worst gas energy residual", f"{res['gas_energy']:.1e}")
     c[2].metric("Worst total energy residual", f"{res['total_energy']:.1e}")
     c1, c2 = st.columns([3, 2])
-    c1.plotly_chart(P.animate_time(P.fig_residuals(r)), width="stretch")
+    c1.plotly_chart(P.animate_time(P.fig_residuals(r)), width="stretch", key="chart_15")
     y = r.y
     with c2:
         st.markdown("##### Accounting at the end of the run")
@@ -887,7 +887,7 @@ with ADV[1]:
                 unsafe_allow_html=True)
     sk = P.fig_heat_sankey(r)
     if sk is not None:
-        st.plotly_chart(sk, width="stretch")
+        st.plotly_chart(sk, width="stretch", key="chart_16")
 
 # ---- Physics and validation ---------------------------------------------------------
 with ADV[2]:
