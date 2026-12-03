@@ -1,0 +1,6 @@
+streamlit>=1.45
+numpy
+scipy
+pandas
+plotly>=5.15
+CoolProp>=6.6
