@@ -119,7 +119,7 @@ def fig_time(r, ref=None, ref_label="Without fault"):
 # ---- state diagrams ---------------------------------------------------------
 def _path_trace(x, y, t, name="Process path"):
     return go.Scatter(x=x, y=y, mode="lines+markers", name=name, line=dict(color=INK, width=2.5),
-                      marker=dict(size=5, color=t, colorscale=[[0, BLUE], [0.5, GOLD], [1, ORANGE]],
+                      marker=dict(size=5, color=t, colorscale=[[0, BLUE], [0.5, GOLD], [1, ORANGE]], cmin=0, cmax=float(np.max(t)),
                                   colorbar=dict(title=dict(text="t (s)", font=dict(color=MUTE)), tickfont=dict(color=MUTE),
                                                 thickness=10, len=0.7, outlinewidth=0)),
                       hovertemplate="t=%{marker.color:.0f} s<br>x=%{x:.4g}<br>y=%{y:.4g}<extra></extra>")
@@ -413,3 +413,153 @@ def fig_inlets():
     fig = style(fig, 420)
     fig.update_layout(margin=dict(t=150), legend=dict(orientation="v"))
     return fig
+
+
+# ---- animation ------------------------------------------------------------------------
+def _axis_key(ref, letter):
+    """'x' -> 'xaxis', 'x2' -> 'xaxis2' (layout key for a trace's axis reference)."""
+    ref = ref or letter
+    return f"{letter}axis{ref[1:]}"
+
+
+def _freeze_ranges(fig, pad=0.04):
+    """Animation frames must not rescale the axes, so pin every axis to the full-data range."""
+    spans = {}
+
+    def add(key, vals, log):
+        v = np.asarray([x for x in np.ravel(np.asarray(vals, dtype=float)) if np.isfinite(x) and (not log or x > 0)])
+        if v.size == 0:
+            return
+        if log:
+            v = np.log10(v)
+        lo, hi = spans.get(key, (np.inf, -np.inf))
+        spans[key] = (min(lo, v.min()), max(hi, v.max()))
+
+    for tr in fig.data:
+        if tr.type not in ("scatter", "scattergl") or tr.x is None:
+            continue
+        kx, ky = _axis_key(tr.xaxis, "x"), _axis_key(tr.yaxis, "y")
+        add(kx, tr.x, fig.layout[kx].type == "log")
+        add(ky, tr.y, fig.layout[ky].type == "log")
+    for sh in fig.layout.shapes or []:          # limit lines drawn with add_hline / add_vline
+        if sh.type == "line" and sh.y0 is not None and sh.y0 == sh.y1 and str(sh.yref).startswith("y") and "domain" not in str(sh.yref):
+            ky = _axis_key(str(sh.yref), "y")
+            add(ky, [sh.y0], fig.layout[ky].type == "log")
+    for key, (lo, hi) in spans.items():
+        ax = fig.layout[key]
+        if ax.range is not None:               # an explicit range already set: keep it
+            continue
+        d = (hi - lo) or abs(hi) or 1.0
+        ax.update(range=[lo - pad * d, hi + pad * d], autorange=False)
+
+
+def _thin(n, cap):
+    return np.arange(n) if n <= cap else np.unique(np.linspace(0, n - 1, cap).round().astype(int))
+
+
+def animate(fig, tracks, n_frames=50, frame_ms=120, cap=120, label="t"):
+    """Add Play / Pause / Resume buttons and a time slider to a Plotly figure.
+
+    tracks: {trace_index: time_array} for the traces that should draw themselves over time.
+    A trace whose x has twice the length of its time array is treated as a filled band
+    (x = [t, reversed t]) and is grown from both ends. Every other trace stays static.
+    """
+    fig = go.Figure(fig)
+    if not tracks:
+        return fig
+    _freeze_ranges(fig)
+    tracks = {i: np.asarray(t, float) for i, t in tracks.items()}
+    # thin long series so the animation stays light in the browser
+    for i, t in list(tracks.items()):
+        tr = fig.data[i]
+        n = len(t)
+        if len(tr.x) == 2 * n:                     # band
+            k = _thin(n, cap)
+            x, y = np.asarray(tr.x), np.asarray(tr.y)
+            tr.x = np.r_[x[:n][k], x[n:][::-1][k][::-1]]
+            tr.y = np.r_[y[:n][k], y[n:][::-1][k][::-1]]
+        else:
+            k = _thin(n, cap)
+            tr.x, tr.y = np.asarray(tr.x)[k], np.asarray(tr.y)[k]
+            mc = tr.marker.color
+            if mc is not None and not isinstance(mc, str) and len(mc) == n:
+                tr.marker.color = np.asarray(mc)[k]
+        tracks[i] = t[k]
+    # a glowing dot at the tip of every animated line
+    heads = {}
+    for i, t in tracks.items():
+        tr = fig.data[i]
+        if len(tr.x) == 2 * len(t):
+            continue
+        col = tr.line.color if tr.line and tr.line.color else INK
+        fig.add_trace(go.Scatter(x=[tr.x[-1]], y=[tr.y[-1]], mode="markers", showlegend=False, hoverinfo="skip",
+                                 marker=dict(size=10, color=col, line=dict(color=PANEL, width=2)),
+                                 xaxis=tr.xaxis, yaxis=tr.yaxis))
+        heads[i] = len(fig.data) - 1
+    t_end = max(t[-1] for t in tracks.values())
+    times = np.linspace(0, t_end, n_frames)
+    frames = []
+    for tk in times:
+        data, idx = [], []
+        for i, t in tracks.items():
+            tr = fig.data[i]
+            m = max(int(np.searchsorted(t, tk, side="right")), 1)
+            x, y = np.asarray(tr.x), np.asarray(tr.y)
+            if len(x) == 2 * len(t):                  # band: first m of the top edge, matching bottom edge
+                n = len(t)
+                data.append(go.Scatter(x=np.r_[x[:m], x[2 * n - m:]], y=np.r_[y[:m], y[2 * n - m:]]))
+                idx.append(i)
+                continue
+            upd = dict(x=x[:m], y=y[:m])
+            mc = tr.marker.color
+            if mc is not None and not isinstance(mc, str) and len(mc) == len(t):
+                upd["marker"] = dict(color=np.asarray(mc)[:m])
+            data.append(go.Scatter(**upd)); idx.append(i)
+            data.append(go.Scatter(x=[x[m - 1]], y=[y[m - 1]])); idx.append(heads[i])
+        frames.append(go.Frame(data=data, traces=idx, name=f"{tk:.0f}"))
+    fig.frames = frames
+    btn = lambda lab, args: dict(label=lab, method="animate", args=args)
+    play = {"frame": {"duration": frame_ms, "redraw": False}, "transition": {"duration": 0}, "mode": "immediate"}
+    fig.update_layout(
+        updatemenus=[dict(type="buttons", direction="left", x=0, xanchor="left", y=0, yanchor="top",
+                          pad=dict(t=0, b=0, l=4), showactive=False, bgcolor="#22344A", bordercolor=LINE,
+                          font=dict(color=INK, size=12),
+                          buttons=[btn("▶  Play", [None, dict(play, fromcurrent=False)]),
+                                   btn("❚❚  Pause", [[None], {"frame": {"duration": 0, "redraw": False}, "mode": "immediate",
+                                                              "transition": {"duration": 0}}]),
+                                   btn("▶  Resume", [None, dict(play, fromcurrent=True)])])],
+        sliders=[dict(active=len(frames) - 1, x=0, len=1.0, xanchor="left", y=0, yanchor="top",
+                      pad=dict(t=0, b=0), bgcolor="#22344A", bordercolor=LINE, activebgcolor=BLUE, tickcolor="rgba(0,0,0,0)", ticklen=0,
+                      font=dict(color="rgba(0,0,0,0)", size=1),
+                      currentvalue=dict(prefix=f"{label} = ", suffix=" s", font=dict(color=INK, size=12), xanchor="right"),
+                      steps=[dict(label=f.name, method="animate",
+                                  args=[[f.name], {"frame": {"duration": 0, "redraw": False}, "mode": "immediate",
+                                                   "transition": {"duration": 0}}]) for f in frames])],
+    )
+    # room under the plot for the controls (positions are fractions of the plot area, negative = below it)
+    b0 = fig.layout.margin.b if fig.layout.margin.b is not None else 48
+    t0 = fig.layout.margin.t if fig.layout.margin.t is not None else 46
+    extra = 104
+    H = (fig.layout.height or 450) + extra
+    fig.update_layout(height=H, margin=dict(b=b0 + extra))
+    plot_h = H - t0 - (b0 + extra)
+    fig.layout.updatemenus[0].y = -(b0 + 8) / plot_h
+    fig.layout.sliders[0].y = -(b0 + 34) / plot_h
+    return fig
+
+
+def animate_time(fig, **kw):
+    """Animate every scatter trace whose x axis is time (x values are the time samples)."""
+    tracks = {i: np.asarray(tr.x, float) for i, tr in enumerate(fig.data)
+              if tr.type == "scatter" and tr.x is not None and len(tr.x) > 2 and tr.fill != "toself"}
+    # filled bands: time is the first half of x
+    for i, tr in enumerate(fig.data):
+        if tr.type == "scatter" and tr.fill == "toself" and tr.x is not None and len(tr.x) % 2 == 0:
+            tracks[i] = np.asarray(tr.x[: len(tr.x) // 2], float)
+    return animate(fig, tracks, **kw)
+
+
+def animate_path(fig, t, name="Process path", **kw):
+    """Animate one named trace (a state-diagram path) along the run's time array."""
+    i = next(j for j, tr in enumerate(fig.data) if tr.name == name)
+    return animate(fig, {i: t}, **kw)
