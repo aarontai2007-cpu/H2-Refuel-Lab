@@ -221,7 +221,9 @@ canvas{width:100%;display:block}
 .eq .n{font-family:"STIX Two Text","Cambria Math","Times New Roman",serif;font-size:15px;color:#C9D5E2;font-variant-numeric:tabular-nums;line-height:1.35}
 .eq .r{font-size:12px;color:var(--mute);margin-top:auto}
 .eq .r b{color:var(--ink);font-weight:600}
-@media (max-width:980px){.inst{grid-template-columns:1fr 1fr}.inst .readout{grid-column:1/3}}
+.inst > svg{width:100%;max-width:130px;justify-self:center}
+@media (max-width:980px){.inst{grid-template-columns:minmax(0,1fr) 120px 120px}.inst .readout{grid-column:1/-1}}
+@media (max-width:560px){.inst{grid-template-columns:1fr 1fr}.inst .col{grid-column:1/-1}}
 @media (max-width:900px){.trend{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.status{transition:none}}
 </style></head><body>
@@ -429,9 +431,8 @@ Click any part of the station to change it, or break it</div></div><div class="f
   <span class="clock" id="clock"></span>
 </div>
 
-<div class="seg" role="tablist"><button class="on" data-p="eqs" role="tab">Live equations</button><button data-p="trend" role="tab">Time history and operating map</button></div>
 <div class="card eqs panel" id="p-eqs">
-  <h4>The solver's balances, with this instant's numbers plugged in</h4>
+  <h4>Live equations: the solver's balances with this instant's numbers plugged in</h4>
   <div class="eqgrid">
     <div class="eq"><div class="nm">Mass balance</div><div class="f"><i>dm</i>/<i>dt</i> = <i>ṁ</i><sub>in</sub> − <i>ṁ</i><sub>out</sub></div><div class="n" id="e1"></div><div class="r" id="e1r"></div></div>
     <div class="eq"><div class="nm">Energy balance (gas)</div><div class="f"><i>m</i> <i>du</i>/<i>dt</i> = <i>ṁ</i><sub>in</sub>(<i>h</i><sub>in</sub>−<i>u</i>) − <i>ṁ</i><sub>out</sub>(<i>h</i>−<i>u</i>) − <i>Q̇</i></div><div class="n" id="e2"></div><div class="r" id="e2r"></div></div>
@@ -441,10 +442,6 @@ Click any part of the station to change it, or break it</div></div><div class="f
   </div>
 </div>
 
-<div class="card trend panel" id="p-trend" hidden>
-  <div><p class="cap">Time history (one quantity per strip, shared time axis)</p><canvas id="trend" height="200"></canvas></div>
-  <div><p class="cap">Operating map: pressure vs. temperature</p><canvas id="map" height="200"></canvas></div>
-</div>
 </div>
 <script>
 const D = __DATA__;
@@ -504,43 +501,6 @@ const JET=[]; function buildJet(){ const g=$('jet'); g.innerHTML=''; const base=
   JET.jp=[]; for(let i=0;i<14;i++){const c=el('circle',{r:1.6,fill:'#E8F7FF'},base); JET.jp.push({el:c,age:Math.random(),k:i%Math.max(cones.length,1),off:(Math.random()-.5)});}
 } buildJet();
 
-// ---------- canvases ----------
-function setupCanvas(cv){const dpr=window.devicePixelRatio||1, w=cv.clientWidth, h=+cv.getAttribute('height'); cv.width=w*dpr; cv.height=h*dpr; cv.style.height=h+'px';
-  const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); return {g,w,h}}
-let T1,T2;
-function drawTrend(f){ if(!T1) T1=setupCanvas($('trend')); const {g,w,h}=T1; g.clearRect(0,0,w,h);
-  const L=40,R=100,B=20,gap=8, tmax=D.t[N-1]||1, X=t=>L+(w-L-R)*t/tmax, rowH=(h-B-2*gap)/3, k=Math.floor(f), tnow=V(D.t,f);
-  const rows=[
-    {arr:D.P,col:'#7FD3FF',name:'Pressure',unit:'MPa',lo:0,hi:Math.max(D.Pmax,...D.P)*1.05,lim:[D.Pmax]},
-    {arr:D.T,col:'#FF8A3D',name:'Gas temp',unit:'°C',lo:Math.min(D.Tmin,...D.T)-5,hi:Math.max(D.Tmax,...D.Thot)+5,lim:[D.Tmax,D.Tmin],extra:D.Thot},
-    {arr:D.soc,col:'#5BD6A0',name:'Charge (SOC)',unit:'%',lo:0,hi:105,lim:[]}];
-  g.font='11px IBM Plex Sans, sans-serif';
-  rows.forEach((r,j)=>{const y0=j*(rowH+gap), Y=v=>y0+rowH*(1-(Math.min(Math.max(v,r.lo),r.hi)-r.lo)/(r.hi-r.lo));
-    g.fillStyle='#111B26'; g.fillRect(L,y0,w-L-R,rowH);
-    g.fillStyle='#8FA3B8'; g.textAlign='right'; g.fillText(r.hi.toFixed(0),L-6,y0+10); g.fillText(r.lo.toFixed(0),L-6,y0+rowH);
-    r.lim.forEach(l=>{g.strokeStyle='#FF4D5E'; g.setLineDash([4,4]); g.lineWidth=1; g.beginPath(); g.moveTo(L,Y(l)); g.lineTo(w-R,Y(l)); g.stroke(); g.setLineDash([]);});
-    D.faults.forEach(ft=>{g.strokeStyle='#FF8A3D'; g.setLineDash([2,3]); g.beginPath(); g.moveTo(X(ft.t),y0); g.lineTo(X(ft.t),y0+rowH); g.stroke(); g.setLineDash([])});
-    const line=(arr,col,lw,dash)=>{g.strokeStyle=col; g.lineWidth=lw; g.setLineDash(dash||[]); g.beginPath();
-      for(let i=0;i<=k;i++){const x=X(D.t[i]),y=Y(arr[i]); i?g.lineTo(x,y):g.moveTo(x,y)} g.lineTo(X(tnow),Y(V(arr,f))); g.stroke(); g.setLineDash([]);};
-    if(r.extra && D.inlet!=='axial' && Math.max(...r.extra.map((v,i)=>v-r.arr[i]))>0.3) line(r.extra,'#FF4D5E',1.4,[3,3]);
-    line(r.arr,r.col,2);
-    g.fillStyle=r.col; g.beginPath(); g.arc(X(tnow),Y(V(r.arr,f)),3.5,0,7); g.fill();
-    g.textAlign='left'; g.fillRect(w-R+8,y0+4,8,3); g.fillStyle='#8FA3B8'; g.fillText(r.name,w-R+20,y0+9);
-    g.fillStyle='#E8EEF5'; g.font='600 16px "Barlow Condensed", IBM Plex Sans, sans-serif'; g.fillText(V(r.arr,f).toFixed(1)+' '+r.unit,w-R+8,y0+29); g.font='11px IBM Plex Sans, sans-serif';});
-  g.fillStyle='#8FA3B8'; g.textAlign='center'; for(let i=0;i<=5;i++){g.fillText((tmax*i/5).toFixed(0)+' s',X(tmax*i/5),h-5)}
-}
-function drawMap(f){ if(!T2) T2=setupCanvas($('map')); const {g,w,h}=T2; g.clearRect(0,0,w,h);
-  const L=34,R=8,Tp=8,B=22, tlo=Math.min(D.Tmin-10,...D.T), thi=Math.max(D.Tmax+10,...D.Thot), pmax=Math.max(D.Pmax*1.1,...D.P);
-  const X=v=>L+(w-L-R)*(v-tlo)/(thi-tlo), Y=v=>Tp+(h-Tp-B)*(1-v/pmax), k=Math.floor(f);
-  const box=(t0,t1,p1,col)=>{g.fillStyle='#16212E'; g.fillRect(X(t0),Y(p1),X(t1)-X(t0),Y(0)-Y(p1)); g.fillStyle=col; g.fillRect(X(t0),Y(p1),X(t1)-X(t0),Y(0)-Y(p1))};
-  g.fillStyle='rgba(255,77,94,.16)'; g.fillRect(L,Tp,w-L-R,h-Tp-B);
-  box(D.Tmin,D.Tmax,D.Pmax,'rgba(255,138,61,.22)'); box(D.Tmin+5,D.Tmax-5,D.Pmax*D.wp,'rgba(91,214,160,.16)');
-  g.strokeStyle='#FF4D5E'; g.lineWidth=1.5; g.strokeRect(X(D.Tmin),Y(D.Pmax),X(D.Tmax)-X(D.Tmin),Y(0)-Y(D.Pmax));
-  g.fillStyle='#8FA3B8'; g.font='11px IBM Plex Sans, sans-serif'; g.textAlign='center';
-  [D.Tmin,0,D.Tmax].forEach(v=>g.fillText(v+'°',X(v),h-6)); g.textAlign='right'; [0,D.Pmax].forEach(v=>g.fillText(v,L-4,Y(v)+4));
-  g.strokeStyle='#E8EEF5'; g.lineWidth=2; g.beginPath(); for(let i=0;i<=k;i++){const x=X(D.T[i]),y=Y(D.P[i]); i?g.lineTo(x,y):g.moveTo(x,y)} g.lineTo(X(V(D.T,f)),Y(V(D.P,f))); g.stroke();
-  const c=['#5BD6A0','#FF8A3D','#FF4D5E'][D.lvl[Math.round(f)]]; g.fillStyle=c; g.beginPath(); g.arc(X(V(D.T,f)),Y(V(D.P,f)),6,0,7); g.fill(); g.strokeStyle='#0F1722'; g.lineWidth=1.5; g.stroke();
-}
 // ---------- per-frame state ----------
 const FLAB={precooler_failure:'Precooler failure',supply_drop:'Supply pressure drop',valve_stuck_open:'Control valve failed open',valve_closure:'Emergency stop',sensor_bias:'Temperature sensor drifting',leak:'Leak at the tank fitting',filter_clog:'Inlet filter clogged',comm_loss:'Vehicle data link lost'};
 let F=0, playing=!reduce, last=0, spin=0, wheel=0, dash=0;
@@ -597,7 +557,6 @@ function render(f){ F=f; $('scrub').value=f;
   $('e5').innerHTML=`= ${fmt(hi,0)} × ${D.Ai} × (${fmt(T)} − ${fmt(Tw)}) = <b>${fmt(Q)}</b> kW`;
   $('e5r').innerHTML=`jet mixing sets h<sub>i</sub>; the inlet type changes it`;
   $('clock').textContent=`${fmt(t)} s`;
-  if(!$('p-trend').hidden){ drawTrend(f); drawMap(f); }
 }
 function animate(dt){ const f=F, mi=V(D.mi,f), mo=V(D.mo,f), T=V(D.T,f), soc=V(D.soc,f), rate=(fill?mi/MI:mo/MO)||0, mot=reduce?0:1;
   // fan speed follows chiller duty; wheels idle; hose dash
@@ -642,11 +601,9 @@ function loop(ts){ const dt=Math.min(ts-(last||ts),60); last=ts;
 $('play').onclick=()=>{ if(F>=N-1) render(0); playing=!playing; $('play').textContent=playing?'Pause':'Play'; };
 $('restart').onclick=()=>{render(0); playing=true; $('play').textContent='Pause'};
 $('scrub').oninput=e=>{render(+e.target.value)};
-window.addEventListener('resize',()=>{T1=T2=null; render(F)});
+
 if(!playing) $('play').textContent='Play';
-document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{
-  document.querySelectorAll('.seg button').forEach(x=>x.classList.toggle('on',x===b));
-  $('p-eqs').hidden = b.dataset.p!=='eqs'; $('p-trend').hidden = b.dataset.p!=='trend'; T1=T2=null; render(F); });
+
 // ---------- interactive hotspots ----------
 const HOT=D.hot||[], pop=$('pop'), scene=document.querySelector('.scene'); let openId=null;
 if(HOT.length){ $('hint').hidden=false; const g=$('hotG'); $('svg').appendChild(g);
