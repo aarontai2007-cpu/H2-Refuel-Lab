@@ -89,9 +89,11 @@ def build_hotspots(ui: dict, locked=lambda k: False):
                                                                        ui["P_supply_MPa"] == v) for v in (80, 85, 90, 95, 100)])]
                       + fault_group(["supply_drop"])))
         H.append(dict(id="pc", x=134, y=240, w=96, h=120, title="Precooler",
-                      blurb="Chills the hydrogen before the nozzle. Colder gas means a cooler tank, but the chiller burns more electricity.",
+                      blurb="Chills the hydrogen before the nozzle. Colder gas means a cooler tank, but the chiller burns more electricity. A small chiller can't hold its setpoint at high flow.",
                       groups=[dict(label="Outlet temperature", options=[opt(f"{v} °C", {"precool_C": v, "_msg": f"Precooling set to {v} °C"},
-                                                                            ui["precool_C"] == v) for v in (-40, -33, -30, -20, -10, 0)])]
+                                                                            ui["precool_C"] == v) for v in (-40, -33, -30, -20, -10, 0)]),
+                              dict(label="Cooling capacity", options=[opt(f"{v} kW", {"chill_kW": float(v), "_msg": f"Precooler capacity {v} kW"},
+                                                                          abs(ui.get("chill_kW", 100) - v) < 1e-6) for v in (15, 25, 35, 50, 100)])]
                       + fault_group(["precooler_failure"])))
     H.append(dict(id="valve", x=242, y=236, w=52, h=96, title="Control valve",
                   blurb="Throttles the flow. The trim sets how flow area grows as the stem opens.",
@@ -111,8 +113,11 @@ def build_hotspots(ui: dict, locked=lambda k: False):
     to_def = {"mode": "Defuel", "P0_MPa": 70.0, "control": "manual", "opening_pct": 40, "fault": "None", "_msg": "Switched to defueling"}
     to_fill = {"mode": "Refuel", "P0_MPa": 2.0, "control": "adaptive", "fault": "None", "_msg": "Switched to refueling"}
     H.append(dict(id="disp", x=386, y=144, w=72, h=238, title="Dispenser",
-                  blurb="Refuel pushes hydrogen into the car. Defuel vents the tank through the vent stack for service.",
-                  groups=[dict(label="Operation", options=[opt("Refuel", to_fill, fill), opt("Defuel", to_def, not fill)])]))
+                  blurb="Refuel pushes hydrogen into the car. Defuel vents the tank through the vent stack for service. A flow limit caps the mass flow.",
+                  groups=[dict(label="Operation", options=[opt("Refuel", to_fill, fill), opt("Defuel", to_def, not fill)])]
+                  + ([dict(label="Flow limit", options=[opt("No limit" if v == 100 else f"{v} g/s",
+                                                            {"mdot_max_gps": float(v), "_msg": "Flow limit removed" if v == 100 else f"Flow limited to {v} g/s"},
+                                                            abs(ui.get("mdot_max_gps", 100) - v) < 1e-6) for v in (30, 40, 50, 60, 100)])] if fill else [])))
     H.append(dict(id="car", x=476, y=226, w=176, h=158, title="Vehicle",
                   blurb="Pick the car. The tank volume and capacity change with it.",
                   groups=[dict(label="Vehicle", options=[opt(v.name, {"vehicle": k, "_msg": f"Vehicle: {v.name}"}, ui["vehicle"] == k)
