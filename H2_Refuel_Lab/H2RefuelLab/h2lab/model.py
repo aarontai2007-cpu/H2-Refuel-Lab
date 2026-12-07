@@ -127,6 +127,8 @@ class Params:
     prv_set: float = 85e6                       # PRV set (cracking) pressure [Pa]
     prv_cda: float = 2.0e-6                     # PRV fully-lifted flow area x Cd [m^2]
     fallback_rate: float = 10e6 / 60            # ramp used when vehicle communication is lost [Pa/s]
+    chill_cap: float = 100e3                    # precooler cooling capacity: max heat it can pull from the gas [W]
+    mdot_max: float = 0.100                     # dispenser flow limit [kg/s] (0.1 kg/s = effectively no limit)
     comm_soc_cap: float = 0.95                  # non-communication fills stop at this SOC
     soak_time: float = 0.0                      # keep simulating with valve shut after the end [s]
     h_nat: float = 80.0                         # inner natural-convection coefficient [W/m^2-K]
@@ -195,14 +197,18 @@ class TankModel:
         if "precooler_failure" in act:     # outlet warms toward ambient, time constant 20 s
             tau = 20.0
             T_in = self.p.T_amb - (self.p.T_amb - st.T_precool) * math.exp(-(t - act["precooler_failure"].time) / tau)
+        rho_in, h_in = self._state_in(P_s, T_in)
+        return P_s, T_in, rho_in, h_in
+
+    def _state_in(self, P_s, T_in):
+        """Density and enthalpy of the gas entering the tank (cached on rounded P, T)."""
         key = (round(P_s), round(T_in, 3))
         if key not in self._hin_cache:
             rho_in = self.eos.rho_PT(P_s, T_in)
             self._hin_cache[key] = (rho_in, self.eos.h(rho_in, T_in))
             if len(self._hin_cache) > 4000:
                 self._hin_cache.clear()
-        rho_in, h_in = self._hin_cache[key]
-        return P_s, T_in, rho_in, h_in
+        return self._hin_cache[key]
 
     # -- everything the RHS and post-processing need ---------------------------
     def aux(self, t: float, y, act: Optional[dict] = None) -> dict:
@@ -278,7 +284,18 @@ class TankModel:
         mdot_in = mdot_out = 0.0
         P_s, T_in, rho_in, h_in = self.inlet(t, act)
         if p.mode == "fill":
-            mdot_in = orifice_mdot(cda, rho_in, P_s, P)
+            mdot_in = min(orifice_mdot(cda, rho_in, P_s, P), p.mdot_max)
+            # Precooler capacity: gas leaves the bank at ambient, and the chiller can only remove
+            # chill_cap watts. If mdot*cp*(T_amb - T_set) exceeds that, the outlet runs warmer:
+            # T_in = T_amb - chill_cap / (mdot*cp). Warmer gas is less dense, so mdot drops a little;
+            # two fixed-point passes settle it.
+            for _ in range(2):
+                need = mdot_in * CP_EFF * (p.T_amb - T_in)
+                if mdot_in <= 0 or need <= p.chill_cap:
+                    break
+                T_in = max(T_in, p.T_amb - p.chill_cap / (mdot_in * CP_EFF))
+                rho_in, h_in = self._state_in(P_s, T_in)
+                mdot_in = min(orifice_mdot(cda, rho_in, P_s, P), p.mdot_max)
         else:
             mdot_out = orifice_mdot(cda, rho, P, p.P_back)
         mdot_leak = 0.0
