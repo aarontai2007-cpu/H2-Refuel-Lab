@@ -172,7 +172,7 @@ def key_of(v: dict) -> str:
 ss = st.session_state
 for k, val in BASE.items():
     ss.setdefault(k, val)
-ss.setdefault("lab_mode", "Free play")
+ss.setdefault("lab_mode", "Sandbox")
 ss.setdefault("mission_key", MISSIONS[0].key)
 ss.setdefault("predictions", {})
 
@@ -204,8 +204,8 @@ sb = st.sidebar
 sb.markdown('<div class="brand"><div class="mk">H₂</div><div><b>Refuel Lab</b><span>Control panel</span></div></div>',
             unsafe_allow_html=True)
 sb.caption("Every change re-runs the simulation. You can also click parts of the station drawing.")
-sb.radio("Lab mode", ["Free play", "Mission"], key="lab_mode", horizontal=True, on_change=on_lab_mode,
-         help="Free play: change anything. Mission: a scored challenge that fixes some settings and leaves you the rest.")
+sb.radio("Lab mode", ["Sandbox", "Mission"], key="lab_mode", horizontal=True, on_change=on_lab_mode,
+         help="Sandbox: change anything and record experiments in the Sandbox tab. Mission: a scored challenge that fixes some settings and leaves you the rest.")
 mission = None
 if ss.lab_mode == "Mission":
     sb.selectbox("Mission", [m.key for m in MISSIONS], key="mission_key", on_change=load_mission,
@@ -235,12 +235,17 @@ if not fill and ss.control == "ramp":
 if ss.fault not in (FILL_FAULTS if fill else DEFUEL_FAULTS):
     ss.fault = "None"
 
-c = section("Scenario", ["mode", "vehicle", "P0_MPa", "T_amb_C", "soc_target_pct"], default=mission is None)
+c = section("Scenario", ["mode", "vehicle", "custom_kg", "custom_tanks", "P0_MPa", "T_amb_C", "soc_target_pct"], default=mission is None)
 w(c, "radio", "Operation", "mode", options=["Refuel", "Defuel"], horizontal=True,
   help="Refuel: the station pushes hydrogen into the car (charging). Defuel: the tank is vented for service (blowdown).")
 fill = ss.mode == "Refuel"
 w(c, "selectbox", "Vehicle", "vehicle", options=list(VEHICLES), format_func=lambda k: VEHICLES[k].name,
-  help="Which car is being filled. Sets the tank volume and capacity.")
+  help="Which car is being filled. Sets the tank volume and capacity. Custom lets you size your own tank system.")
+if ss.vehicle == "custom":
+    w(c, "slider", "Custom: hydrogen capacity (kg)", "custom_kg", min_value=1.0, max_value=10.0, step=0.1,
+      help="Usable hydrogen at 100% state of charge. The tank volume follows from the density at 70 MPa and 15 °C.")
+    w(c, "slider", "Custom: number of tanks", "custom_tanks", min_value=1, max_value=5, step=1,
+      help="The same volume split into more, smaller tanks has more wall area per liter, so heat leaves the gas faster.")
 w(c, "slider", "Starting tank pressure (MPa)", "P0_MPa", min_value=0.5, max_value=87.5, step=0.5,
   help="How full the tank is when the car pulls in. 2 MPa is nearly empty; 70 MPa is full.")
 w(c, "slider", "Ambient and initial tank temperature (°C)", "T_amb_C", min_value=-20, max_value=45, step=1,
@@ -250,11 +255,16 @@ if fill:
   help="The fill ends when the tank reaches this fullness (by mass).")
 
 if fill:
-    c = section(f"Station: precool {ss.precool_C} °C", ["precool_C", "P_supply_MPa"])
+    extra = (f", {ss.chill_kW:g} kW chiller" if ss.chill_kW < 100 else "") + (f", {ss.mdot_max_gps:g} g/s max" if ss.mdot_max_gps < 100 else "")
+    c = section(f"Station: precool {ss.precool_C} °C{extra}", ["precool_C", "P_supply_MPa", "chill_kW", "mdot_max_gps"])
     w(c, "slider", "Precooling temperature (°C)", "precool_C", min_value=-40, max_value=20, step=1,
       help="SAE J2601 'T40' stations chill the hydrogen to −40 to −33 °C before the nozzle.")
     w(c, "slider", "Storage bank pressure (MPa)", "P_supply_MPa", min_value=72, max_value=100, step=1,
   help="Pressure in the station's supply tanks. It has to stay above the car's tank pressure for gas to flow.")
+    w(c, "slider", "Precooler cooling capacity (kW)", "chill_kW", min_value=5.0, max_value=100.0, step=5.0,
+      help="The most heat the chiller can pull out of the gas. If the flow needs more, the gas leaves warmer than the setpoint.")
+    w(c, "slider", "Dispenser flow limit (g/s)", "mdot_max_gps", min_value=10.0, max_value=100.0, step=5.0,
+      help="Caps the hydrogen mass flow. 100 g/s is effectively no limit; real light-duty dispensers run around 60 g/s.")
 
 c = section(f"Control: {CTRL_LABEL[ss.control].split(' (')[0].lower()}",
             ["control", "opening_pct", "ramp_rate", "T_setpoint_C", "T_setpoint_low_C", "fallback_rate"], default=mission is None)
@@ -320,6 +330,7 @@ w(c, "slider", "Keep watching with the valve shut (min)", "soak_min", min_value=
   help="Lets you see the gas cool (or warm) back toward ambient after the nozzle disconnects.")
 
 UI = {k: ss[k] for k in BASE}
+ss._last_ui = dict(UI)
 KEY = key_of(UI)
 p_now = params_from_ui(UI)
 with st.spinner("Solving the mass and energy balances…"):
@@ -410,7 +421,7 @@ if ss.get("show_guide", True):
 <div class="step"><div class="n">2</div><span class="t">Change things</span><span>Click any part of the station drawing (the precooler, the valve, the tank…) or use the <b>control panel</b> on the left.</span></div>
 <div class="step"><div class="n">3</div><span class="t">Read the result</span><span>The pill at the top right says if the fill was safe. The cards show time, hottest gas, fuel and energy.</span></div>
 <div class="step"><div class="n">4</div><span class="t">Dig deeper</span><span>The tabs across the top hold graphs, the safety map, every equation, a fault drill and more. Press <b>▶ Play</b> under any chart to animate it.</span></div>
-<div class="step"><div class="n">5</div><span class="t">Take a challenge</span><span>Switch <b>Lab mode</b> (top of the left panel) to <b>Mission</b> for 10 scored engineering challenges.</span></div>
+<div class="step"><div class="n">5</div><span class="t">Experiment or take a challenge</span><span>The <b>Sandbox</b> tab records your runs so you can compare as many as you like and download the data. Switch <b>Lab mode</b> to <b>Mission</b> for 10 scored challenges.</span></div>
 </div></div>""", unsafe_allow_html=True)
     g1, g2, _ = st.columns([1, 1.3, 5])
     if g1.button("Got it, hide this", type="primary"):
@@ -418,9 +429,9 @@ if ss.get("show_guide", True):
         st.rerun()
     g2.markdown('<p class="note" style="margin-top:8px">Bring it back from the Help tab.</p>', unsafe_allow_html=True)
 
-T = st.tabs(["Control room", "Graphs", "Operating map", "Equations", "Fault drill", "Strategy lab",
+T = st.tabs(["Control room", "Sandbox", "Graphs", "Operating map", "Equations", "Fault drill", "Strategy lab",
              "Real vs. ideal gas", "Under the hood", "Help"])
-with T[7]:
+with T[8]:
     intro("How we know the model is right (mass and energy balances, validation against exact solutions) and how a station "
           "could figure out an unknown tank size from its own sensors.",
           "open <b>Conservation check</b>: the bookkeeping errors are around 10⁻¹⁵, which is computer round-off.")
@@ -452,6 +463,387 @@ with T[0]:
 - Under the scene, the **live equations** show the mass and energy balances with the numbers at the current moment. For trends over time, see the **Graphs** and **Operating map** tabs.
 """)
 
+# ---- Sandbox: free experimentation and an experiment log ------------------------------
+MAX_EXPS, MAX_SHOW = 12, 6
+SETTING_FMT = {   # key: (short label, unit) for the "what's different" column and the exports
+    "mode": ("Operation", ""), "vehicle": ("Vehicle", ""), "custom_kg": ("Custom capacity", " kg"),
+    "custom_tanks": ("Custom tanks", ""), "P0_MPa": ("Start pressure", " MPa"), "T_amb_C": ("Ambient", " °C"),
+    "soc_target_pct": ("Stop at SOC", "%"), "precool_C": ("Precool", " °C"), "P_supply_MPa": ("Bank", " MPa"),
+    "chill_kW": ("Cooling capacity", " kW"), "mdot_max_gps": ("Flow limit", " g/s"), "control": ("Control", ""),
+    "opening_pct": ("Valve opening", "%"), "ramp_rate": ("Ramp", " MPa/min"), "T_setpoint_C": ("Setpoint", " °C"),
+    "T_setpoint_low_C": ("Low setpoint", " °C"), "fallback_rate": ("Fallback ramp", " MPa/min"),
+    "valve_type": ("Valve trim", ""), "inlet": ("Inlet", ""), "prv": ("Relief valve", ""), "prv_set_MPa": ("Relief set", " MPa"),
+    "eos": ("Gas model", ""), "T_max_C": ("Max T", " °C"), "T_min_C": ("Min T", " °C"), "P_max_MPa": ("Max P", " MPa"),
+    "fault": ("Fault", ""), "fault_time": ("Fault at", " s"), "fault_value": ("Fault size", ""), "soak_min": ("Soak", " min"),
+}
+
+
+def setting_text(k, v):
+    lab, unit = SETTING_FMT.get(k, (k, ""))
+    if k == "control":
+        v = CTRL_LABEL[v].split(" (")[0]
+    elif k == "vehicle":
+        v = VEHICLES[v].name
+    elif k == "valve_type":
+        v = VALVE_TYPES[v].split(" (")[0]
+    elif k == "inlet":
+        v = INLETS[v]["name"].split(",")[0]
+    elif k == "eos":
+        v = EOS_CHOICES[v].split(" (")[0]
+    elif k == "prv":
+        v = "on" if v else "off"
+    elif k == "mdot_max_gps" and float(v) >= 100:
+        return f"{lab}: none"
+    elif isinstance(v, float):
+        v = f"{v:g}"
+    return f"{lab}: {v}{unit}"
+
+
+def relevant(k, ui):
+    """Settings that only matter in some configurations (a ramp rate means nothing to the manual valve)."""
+    fill_ = ui["mode"] == "Refuel"
+    rules = {"opening_pct": ui["control"] == "manual", "ramp_rate": fill_ and ui["control"] == "ramp",
+             "T_setpoint_C": fill_ and ui["control"] == "adaptive", "T_setpoint_low_C": not fill_ and ui["control"] == "adaptive",
+             "custom_kg": ui["vehicle"] == "custom", "custom_tanks": ui["vehicle"] == "custom", "prv_set_MPa": bool(ui["prv"]),
+             "fault_time": ui["fault"] != "None", "fault_value": ui["fault"] != "None",
+             "fallback_rate": fill_ and ui["fault"] == FAULT_LABELS["comm_loss"]}
+    for k_fill in ("precool_C", "P_supply_MPa", "chill_kW", "mdot_max_gps", "soc_target_pct"):
+        rules[k_fill] = fill_
+    return rules.get(k, True)
+
+
+def diff_text(ui, ref):
+    ks = [k for k in SETTING_FMT if ui.get(k) != ref.get(k) and (relevant(k, ui) or relevant(k, ref))]
+    return "; ".join(setting_text(k, ui[k]) for k in ks) if ks else "same settings"
+
+
+def exp_summary(rr):
+    p_ = rr.params
+    full = rr.stop_reason == "target reached"
+    trip = any(wd in rr.stop_reason for wd in TRIP_WORDS)
+    mm = rr.y[0]
+    peak_ = max(rr.T_C.max(), (rr.a["T_hot"] - C_TO_K).max())
+    if trip:
+        result = "Safety trip: " + rr.stop_reason.split("—")[0].strip()
+    elif full:
+        result = "Full, inside the limits" if p_.mode == "fill" else "Done, inside the limits"
+    else:
+        result = "Stopped: " + rr.stop_reason
+    return dict(time=float(rr.t_end_process), peak=float(peak_), low=float(rr.T_C.min()),
+                P_end=float(at_end(rr, rr.P_MPa)), soc=float(at_end(rr, rr.a["soc"]) * 100),
+                kg=float(abs(at_end(rr, mm) - mm[0])), energy=float(rr.y[12][-1] / 3.6e6),
+                flow=float((rr.a["mdot_in"] + rr.a["mdot_out"]).max() * 1000), T_in=float((rr.a["T_in"] - C_TO_K).max()),
+                ok=bool(full and not trip), result=result, T_max=float(p_.T_max - C_TO_K))
+
+
+def _ui_now():
+    # The settings of the run on screen. (Read from the last script run: a hidden widget's key, such as the
+    # ramp rate while the adaptive controller is selected, is not in session state during a callback.)
+    return dict(ss._last_ui)
+
+
+def _pick_color():
+    used = [e["color"] for e in ss.exps]
+    return min(P.EXP_COLORS, key=lambda c_: (used.count(c_), P.EXP_COLORS.index(c_)))
+
+
+def _unique(name):
+    names = {e["name"] for e in ss.exps}
+    base, i = name, 2
+    while name in names:
+        name, i = f"{base} ({i})", i + 1
+    return name
+
+
+def _add_exp(name, ui):
+    if len(ss.exps) >= MAX_EXPS:
+        st.toast(f"The log holds {MAX_EXPS} experiments. Delete one to record more.")
+        return False
+    dup = next((e for e in ss.exps if e["ui"] == ui), None)
+    if dup:
+        st.toast(f"Those settings are already recorded as “{dup['name']}”.")
+        return False
+    ss.exp_seq += 1
+    e = dict(id=ss.exp_seq, name=_unique(name.strip() or f"Experiment {ss.exp_seq}"), ui=dict(ui), color=_pick_color())
+    ss.exps.append(e)
+    ss.exp_show = (list(ss.get("exp_show", [])) + [e["id"]])[-MAX_SHOW:]
+    return True
+
+
+def cb_record(name_key):
+    if _add_exp(ss.get(name_key, ""), _ui_now()):
+        st.toast(f"Recorded “{ss.exps[-1]['name']}”.")
+
+
+def cb_delete():
+    i = ss.get("exp_pick")
+    ss.exps = [e for e in ss.exps if e["id"] != i]
+    ss.exp_show = [x for x in ss.get("exp_show", []) if x != i]
+
+
+def cb_clear():
+    ss.exps, ss.exp_show = [], []
+
+
+def cb_load():
+    e = next((e for e in ss.exps if e["id"] == ss.get("exp_pick")), None)
+    if e:
+        ss._pending = dict(e["ui"], _msg=f"Loaded the settings of “{e['name']}”")
+
+
+def cb_rename():
+    new = ss.get("exp_rename", "").strip()
+    for e in ss.exps:
+        if e["id"] == ss.get("exp_pick") and new:
+            e["name"] = _unique(new) if new != e["name"] else new
+
+
+def cb_upload():
+    f = ss.get("exp_upload")
+    if f is None:
+        return
+    try:
+        data = json.loads(f.getvalue().decode("utf-8"))
+        items = data["experiments"] if isinstance(data, dict) else data
+        n = 0
+        for it in items:
+            ui = dict(BASE)
+            ui.update({k: v for k, v in it.get("settings", it.get("ui", {})).items() if k in BASE})
+            if _add_exp(str(it.get("name", "")), ui):
+                n += 1
+        st.toast(f"Loaded {n} experiment{'s' if n != 1 else ''} from {f.name}.")
+    except Exception:
+        st.toast("That file isn't an H2 Refuel Lab experiment file.")
+
+
+def cb_sync(k):
+    ss[k] = ss["q_" + k]
+
+
+def cb_add_sweep():
+    sw = ss.get("sweep1")
+    if not sw:
+        return
+    for x in sw["rows"]:
+        _add_exp(f"{sw['label'].split(' (')[0]} = {x['x']:g}", x["ui"])
+
+
+ss.setdefault("exps", [])
+ss.setdefault("exp_seq", 0)
+ss.setdefault("exp_show", [])
+
+with T[1]:
+    intro("Your engineering sandbox. There's no goal and no score: change any setting, see the whole system respond, "
+          "record each run as an experiment, then compare as many as you like on the same graphs and find what works best.",
+          "record this run, drop the <b>cooling capacity</b> to 20 kW and record again, then switch the controller to "
+          "<b>Fixed ramp</b> and record a third. Compare all three below.")
+
+    # -- 1. quick knobs + live result ------------------------------------------------
+    st.markdown("#### 1. Change the system")
+    st.markdown('<p class="note">These are the most common knobs. Every other setting is in the control panel on the left, '
+                'or click a part of the station in the Control room. The run re-solves as soon as you let go.</p>',
+                unsafe_allow_html=True)
+    knobs = [("T_amb_C", "slider", "Outside temperature (°C)", dict(min_value=-20, max_value=45, step=1)),
+             ("P0_MPa", "slider", "Starting tank pressure (MPa)", dict(min_value=0.5, max_value=87.5, step=0.5)),
+             ("vehicle", "selectbox", "Vehicle", dict(options=list(VEHICLES), format_func=lambda k: VEHICLES[k].name)),
+             ("control", "selectbox", "Controller", dict(options=["manual", "ramp", "adaptive"] if fill else ["manual", "adaptive"],
+                                                          format_func=lambda k: CTRL_LABEL[k].split(" (")[0]))]
+    if fill:
+        knobs += [("precool_C", "slider", "Precooling temperature (°C)", dict(min_value=-40, max_value=20, step=1)),
+                  ("chill_kW", "slider", "Precooler cooling capacity (kW)", dict(min_value=5.0, max_value=100.0, step=5.0)),
+                  ("mdot_max_gps", "slider", "Dispenser flow limit (g/s, 100 = none)", dict(min_value=10.0, max_value=100.0, step=5.0)),
+                  ("P_supply_MPa", "slider", "Storage bank pressure (MPa)", dict(min_value=72, max_value=100, step=1))]
+    kc = st.columns(4)
+    for i, (k, kind, lab, kw) in enumerate(knobs):
+        ss["q_" + k] = ss[k]
+        getattr(kc[i % 4], kind)(lab, key="q_" + k, on_change=cb_sync, args=(k,), disabled=locked(k), **kw)
+    st.markdown(f'<div class="kpis">{"".join(cards)}</div>', unsafe_allow_html=True)
+
+    # -- 2. record ---------------------------------------------------------------------
+    st.markdown("#### 2. Record it as an experiment")
+    rc1, rc2, rc3 = st.columns([3, 1.4, 3])
+    name_key = f"exp_name_{ss.exp_seq}"
+    rc1.text_input("Experiment name", key=name_key, placeholder=f"Experiment {ss.exp_seq + 1} (type a name, or leave blank)",
+                   label_visibility="collapsed")
+    rc2.button("Record this run", type="primary", width="stretch", on_click=cb_record, args=(name_key,),
+               disabled=len(ss.exps) >= MAX_EXPS)
+    if ss.exps:
+        ref_ui = ss.exps[-1]["ui"]
+        rc3.markdown(f'<p class="note" style="margin-top:8px">Changed since “{ss.exps[-1]["name"]}”: '
+                     f'{diff_text(UI, ref_ui)}</p>', unsafe_allow_html=True)
+    else:
+        rc3.markdown('<p class="note" style="margin-top:8px">Nothing recorded yet. Your log keeps up to '
+                     f'{MAX_EXPS} experiments for this visit; download it below to keep it.</p>', unsafe_allow_html=True)
+
+    # -- 3. compare --------------------------------------------------------------------
+    st.markdown("#### 3. Compare your experiments")
+    if not ss.exps:
+        st.info("Record at least one run to start comparing. Until then the graphs show only your current settings.")
+    by_id = {e["id"]: e for e in ss.exps}
+    ss.exp_show = [x for x in ss.exp_show if x in by_id]
+    st.multiselect(f"Show on the graphs (up to {MAX_SHOW})", options=list(by_id), key="exp_show",
+                   format_func=lambda i: by_id[i]["name"], max_selections=MAX_SHOW)
+    show_now = st.toggle("Also show the current settings (white dashed line)", value=not ss.exps or UI not in [e["ui"] for e in ss.exps])
+    metrics = st.multiselect("Graphs", list(P.SANDBOX_METRICS), key="exp_metrics",
+                             default=["Gas temperature (°C)", "Tank pressure (MPa)", "State of charge (%)", "Mass flow (g/s)"])
+    results = {e["id"]: run(key_of(e["ui"])) for e in ss.exps}
+    seen = {}
+    lines = []
+    for i in ss.exp_show:
+        e = by_id[i]
+        seen[e["color"]] = seen.get(e["color"], 0) + 1
+        lines.append((e["name"], results[i], e["color"], "solid" if seen[e["color"]] == 1 else "dot"))
+    if show_now:
+        lines.append(("Current settings", r, P.INK, "dash"))
+    if lines and metrics:
+        st.plotly_chart(P.animate_time(P.fig_compare(lines, metrics)), width="stretch", key="chart_17")
+
+    if ss.exps:
+        summ = {e["id"]: exp_summary(results[e["id"]]) for e in ss.exps}
+        first = ss.exps[0]
+        rows_t = []
+        for e in ss.exps:
+            s_ = summ[e["id"]]
+            rows_t.append({"Experiment": e["name"],
+                           "What's different (vs. the first one)": "first experiment" if e is first else diff_text(e["ui"], first["ui"]),
+                           "Time (s)": round(s_["time"]), "Hottest gas (°C)": round(s_["peak"], 1),
+                           "Final pressure (MPa)": round(s_["P_end"], 1), "Final SOC (%)": round(s_["soc"], 1),
+                           "H₂ moved (kg)": round(s_["kg"], 2), "Chiller energy (kWh)": round(s_["energy"], 2),
+                           "Peak flow (g/s)": round(s_["flow"], 1), "Result": s_["result"]})
+        df = pd.DataFrame(rows_t)
+        colors = [e["color"] for e in ss.exps]
+        sty = df.style.format({"Hottest gas (°C)": "{:.1f}", "Final pressure (MPa)": "{:.1f}", "Final SOC (%)": "{:.1f}",
+                               "H₂ moved (kg)": "{:.2f}", "Chiller energy (kWh)": "{:.2f}", "Peak flow (g/s)": "{:.1f}"})
+        sty = sty.apply(lambda col: [f"color: {c_}; font-weight: 600" for c_ in colors], subset=["Experiment"])
+        sty = sty.apply(lambda col: ["color: #FF4D5E" if "trip" in v_.lower() else ("color: #5BD6A0" if v_.startswith(("Full", "Done")) else "")
+                                     for v_ in col], subset=["Result"])
+        st.dataframe(sty, hide_index=True, width="stretch")
+
+        # -- 4. what works best ----------------------------------------------------------
+        st.markdown("#### 4. What works best?")
+        goals = {"Fastest safe fill": ("time", True, "Time (s)", "{:.0f} s"),
+                 "Least chiller electricity": ("energy", True, "Chiller electricity (kWh)", "{:.2f} kWh"),
+                 "Coolest hottest-gas": ("peak", True, "Hottest gas (°C)", "{:.1f} °C"),
+                 "Most hydrogen moved": ("kg", False, "Hydrogen moved (kg)", "{:.2f} kg")}
+        g1, g2 = st.columns([1, 2])
+        goal = g1.radio("Judge the experiments on", list(goals), key="exp_goal")
+        gk, low_better, glabel, gfmt = goals[goal]
+        rank_rows = [dict(summ[e["id"]], name=e["name"], color=e["color"]) for e in ss.exps]
+        okrows = [x for x in rank_rows if x["ok"]]
+        if okrows:
+            best = (min if low_better else max)(okrows, key=lambda x: x[gk])
+            g1.markdown(f'<div class="verdict"><b>Winner: {best["name"]}</b> with {gfmt.format(best[gk])}. '
+                        f'Only runs that finished inside every limit can win; hollow bars tripped a limit or stopped early.</div>',
+                        unsafe_allow_html=True)
+        else:
+            g1.warning("None of your experiments finished inside the limits yet, so nothing can win. "
+                       "Try more precooling, a slower ramp or the adaptive controller.")
+        g2.plotly_chart(P.fig_rank(rank_rows, gk, glabel, low_better), width="stretch", key="chart_18")
+
+        # -- 5. manage ----------------------------------------------------------------
+        with st.expander("Manage experiments: load one back into the controls, rename, delete"):
+            m1, m2 = st.columns([2, 3])
+            m1.selectbox("Experiment", list(by_id), key="exp_pick", format_func=lambda i: by_id[i]["name"])
+            b1, b2, b3 = m2.columns(3)
+            b1.button("Load its settings", on_click=cb_load, width="stretch",
+                      help="Puts every setting of this experiment back into the control panel so you can change one thing and try again.")
+            b2.button("Delete it", on_click=cb_delete, width="stretch")
+            b3.button("Clear the whole log", on_click=cb_clear, width="stretch")
+            n1, n2 = st.columns([3, 1])
+            n1.text_input("New name", key="exp_rename", label_visibility="collapsed", placeholder="New name for this experiment")
+            n2.button("Rename", on_click=cb_rename, width="stretch")
+
+    # -- 6. one-setting experiment -------------------------------------------------------
+    st.markdown("#### 5. Let the lab run a series for you")
+    st.markdown('<p class="note">Pick one setting and a range. The lab runs the fill at evenly spaced values, keeping '
+                'everything else at your current settings, and plots how the result changes. That is how you find a limit, '
+                'like the smallest chiller that still fills safely.</p>', unsafe_allow_html=True)
+    SWEEPABLE = {"T_amb_C": ("Outside temperature (°C)", -20.0, 45.0), "P0_MPa": ("Starting tank pressure (MPa)", 0.5, 60.0)}
+    if fill:
+        SWEEPABLE.update({"precool_C": ("Precooling temperature (°C)", -40.0, 20.0),
+                          "chill_kW": ("Precooler cooling capacity (kW)", 5.0, 100.0),
+                          "mdot_max_gps": ("Dispenser flow limit (g/s)", 10.0, 100.0),
+                          "P_supply_MPa": ("Storage bank pressure (MPa)", 72.0, 100.0)})
+        if ss.control == "ramp":
+            SWEEPABLE["ramp_rate"] = ("Pressure ramp rate (MPa/min)", 2.0, 60.0)
+        if ss.control == "adaptive":
+            SWEEPABLE["T_setpoint_C"] = ("Adaptive setpoint (°C)", 50.0, 85.0)
+    if ss.control == "manual":
+        SWEEPABLE["opening_pct"] = ("Valve opening (%)", 2.0, 100.0)
+    w1, w2, w3, w4 = st.columns([2, 2.4, 1, 1.2])
+    sk = w1.selectbox("Setting to vary", list(SWEEPABLE), key="sweep1_key", format_func=lambda k: SWEEPABLE[k][0])
+    slab, slo, shi = SWEEPABLE[sk]
+    rng = w2.slider("Range", min_value=slo, max_value=shi, value=(slo, shi), key=f"sweep1_rng_{sk}")
+    npts = w3.number_input("Runs", min_value=3, max_value=9, value=6, step=1, key="sweep1_n")
+    go_ = w4.button("Run the series", type="primary", width="stretch")
+    if go_:
+        step = {"P0_MPa": 0.5, "chill_kW": 5.0, "mdot_max_gps": 5.0, "ramp_rate": 1.0}.get(sk, 1)
+        vals = sorted({round(float(v_) / step) * step for v_ in np.linspace(rng[0], rng[1], int(npts))})
+        if isinstance(BASE[sk], int):
+            vals = [int(round(v_)) for v_ in vals]
+        out = []
+        with st.spinner(f"Running {len(vals)} fills…"):
+            for v_ in vals:
+                ui_ = dict(UI, **{sk: v_})
+                s_ = exp_summary(run(key_of(ui_)))
+                out.append(dict(s_, x=float(v_), ui=ui_))
+        ss.sweep1 = dict(key=sk, label=slab, rows=out, base=KEY)
+    sw = ss.get("sweep1")
+    if sw:
+        st.plotly_chart(P.fig_param_sweep(sw["rows"], sw["label"]), width="stretch", key="chart_19")
+        okx = [x for x in sw["rows"] if x["ok"]]
+        if okx:
+            fastest = min(okx, key=lambda x: x["time"])
+            txt = (f"{len(okx)} of {len(sw['rows'])} runs finished inside the limits. Fastest: "
+                   f"<b>{sw['label'].split(' (')[0]} = {fastest['x']:g}</b> in {fastest['time']:.0f} s "
+                   f"(hottest gas {fastest['peak']:.1f} °C).")
+        else:
+            txt = "None of these runs finished inside the limits. Widen the range or change another setting first."
+        if sw.get("base") != KEY:
+            txt += " <i>You've changed other settings since this series ran; run it again to update it.</i>"
+        st.markdown(f'<div class="verdict">{txt}</div>', unsafe_allow_html=True)
+        st.button(f"Add these {len(sw['rows'])} runs to my experiments", on_click=cb_add_sweep,
+                  disabled=len(ss.exps) + len(sw["rows"]) > MAX_EXPS,
+                  help=f"Each run becomes its own experiment (the log holds {MAX_EXPS}).")
+
+    # -- 7. save and load ------------------------------------------------------------------
+    st.markdown("#### 6. Save your data")
+    st.markdown('<p class="note">The log lasts as long as this browser tab. Download it to keep it: the results table and every '
+                'time step open in Excel or MATLAB, and the experiment file loads straight back into the app later.</p>',
+                unsafe_allow_html=True)
+    d1, d2, d3 = st.columns(3)
+    if ss.exps:
+        summ_rows = []
+        for e in ss.exps:
+            s_ = summ[e["id"]]
+            row = {"experiment": e["name"], "time_s": round(s_["time"], 2), "peak_gas_C": round(s_["peak"], 2),
+                   "final_pressure_MPa": round(s_["P_end"], 3), "final_soc_pct": round(s_["soc"], 2),
+                   "h2_moved_kg": round(s_["kg"], 4), "chiller_energy_kWh": round(s_["energy"], 4),
+                   "peak_flow_g_s": round(s_["flow"], 2), "result": s_["result"]}
+            row.update({f"setting_{k}": e["ui"][k] for k in BASE})
+            summ_rows.append(row)
+        d1.download_button("Results table (.csv)", pd.DataFrame(summ_rows).to_csv(index=False).encode("utf-8"),
+                           file_name="h2_refuel_lab_results.csv", mime="text/csv", width="stretch")
+        ts = []
+        for e in ss.exps:
+            rr = results[e["id"]]
+            ts.append(pd.DataFrame({"experiment": e["name"], "time_s": rr.t, "gas_T_C": rr.T_C,
+                                    "hot_spot_C": rr.a["T_hot"] - C_TO_K, "pressure_MPa": rr.P_MPa,
+                                    "soc_pct": rr.a["soc"] * 100, "mass_kg": rr.y[0],
+                                    "flow_g_s": (rr.a["mdot_in"] + rr.a["mdot_out"]) * 1000,
+                                    "inlet_T_C": rr.a["T_in"] - C_TO_K, "liner_T_C": rr.a["Tw"] - C_TO_K,
+                                    "chiller_kW": rr.a["q_cool"] / 1000}))
+        d2.download_button("Every time step (.csv)", pd.concat(ts).round(4).to_csv(index=False).encode("utf-8"),
+                           file_name="h2_refuel_lab_time_series.csv", mime="text/csv", width="stretch")
+        blob = {"app": "H2 Refuel Lab", "version": 1,
+                "experiments": [{"name": e["name"], "settings": e["ui"]} for e in ss.exps]}
+        d3.download_button("Experiment file (.json)", json.dumps(blob, indent=1).encode("utf-8"),
+                           file_name="h2_refuel_lab_experiments.json", mime="application/json", width="stretch")
+    else:
+        d1.caption("Downloads appear here once you've recorded an experiment.")
+    st.file_uploader("Load an experiment file you saved earlier (.json)", type=["json"], key="exp_upload", on_change=cb_upload)
+
+
 # ---- Equations --------------------------------------------------------------------
 def card(title, blurb, eqs, note=None):
     with st.container(border=True):
@@ -462,7 +854,7 @@ def card(title, blurb, eqs, note=None):
             st.markdown(f'<p class="eqnote">{note}</p>', unsafe_allow_html=True)
 
 
-with T[3]:
+with T[4]:
     intro("Every equation the simulator solves, written out from the general energy equation, then with this run's "
           "numbers plugged in at one moment.",
           "drag the time slider and watch each term change. Card 2 shows why the tank heats up even with cold gas.")
@@ -593,7 +985,7 @@ with T[3]:
               r"P \leftarrow (I-K\varphi^T)P"])
 
 # ---- Plots --------------------------------------------------------------------
-with T[1]:
+with T[2]:
     intro("The same run as plots over time, or as P–v, T–s and P–T state diagrams (the views from class).",
           "press <b>▶ Play</b> under a chart to watch it draw itself, then switch to the <b>T–s diagram</b> and play it: entropy falls as cold gas is pushed in.")
     view = st.radio("View", ["Time plots", "P–v diagram", "T–s diagram", "P–T diagram"], horizontal=True,
@@ -616,7 +1008,7 @@ with T[1]:
         st.plotly_chart(P.animate_path(P.fig_opmap(r), r.t, name="This run"), width="stretch", key="chart_6")
 
 # ---- Operating map -------------------------------------------------------------
-with T[2]:
+with T[3]:
     intro("Where the tank's pressure and temperature went, compared with the safe window. Green is safe, amber is a warning, "
           "touching the red box trips the station.",
           "press <b>▶ Play</b> to watch the tank's state move through the zones, then lower the maximum gas temperature to 75 °C in <b>Safety limits</b> and play it again.")
@@ -684,7 +1076,7 @@ def classify(rr, base):
     return "Finish normally"
 
 
-with T[4]:
+with T[5]:
     intro("Break part of the station, predict what happens, then compare your guess with the physics.",
           "click the <b>Precooler</b> in the Control room and choose <b>Precooler failure</b>, then come back here and lock in a prediction.")
     if not fkind:
@@ -732,7 +1124,7 @@ with T[4]:
             st.info("Make your prediction above to reveal the comparison.")
 
 # ---- Strategy lab --------------------------------------------------------------
-with T[5]:
+with T[6]:
     intro("Three ways to control the same fill, side by side, plus a 63-run design sweep that shows the trade-off between "
           "fill time and chiller energy.",
           "press <b>Run the design sweep</b>, then hover over the dots on the right chart to see each design.")
@@ -742,18 +1134,9 @@ with T[5]:
     for c in strategies:
         rr = run(key_of(dict(UI, control=c)))
         runs.append((P.CTRL_NAME[c], rr, P.CTRL_COLOR[c]))
-    c1, c2 = st.columns([1, 3])
-    with c1:
-        if st.button("Save the current run as A", width="stretch"):
-            ss.saved = dict(UI)
-        if "saved" in ss and st.button("Clear A", width="stretch"):
-            del ss.saved
-    if "saved" in ss:
-        runs.append(("Saved run A", run(key_of(ss.saved)), P.GREEN))
-    with c2:
-        st.markdown('<p class="note">Manual uses your valve opening, Fixed ramp uses your ramp rate, Adaptive uses your setpoint. '
-                    'Save a run as A, change anything in the sidebar, and A stays on the chart for comparison.</p>',
-                    unsafe_allow_html=True)
+    st.markdown('<p class="note">Manual uses your valve opening, Fixed ramp uses your ramp rate, Adaptive uses your setpoint. '
+                'To compare your own experiments (as many as you like), record them in the <b>Sandbox</b> tab.</p>',
+                unsafe_allow_html=True)
     st.plotly_chart(P.animate_time(P.fig_strategies(runs)), width="stretch", key="chart_9")
     rows = []
     for lab, rr, _ in runs:
@@ -792,7 +1175,7 @@ with T[5]:
                 st.markdown(f'<div class="verdict">{txt}</div>', unsafe_allow_html=True)
 
 # ---- Real gas vs ideal ---------------------------------------------------------------
-with T[6]:
+with T[7]:
     intro("What changes if you treat hydrogen as an ideal gas (PV = mRT) at 70 MPa, where it really isn't.",
           "compare the final pressures in the table. The ideal-gas model thinks the tank is full at about 52 MPa.")
     st.markdown("#### Ideal gas vs. real gas: same hydrogen, two answers")
@@ -941,7 +1324,7 @@ with ADV[2]:
 
 
 # ---- Help ------------------------------------------------------------------------------
-with T[8]:
+with T[9]:
     st.markdown("#### How to use H2 Refuel Lab")
     if not ss.get("show_guide", True):
         if st.button("Show the welcome guide again"):
@@ -966,6 +1349,14 @@ with T[8]:
 - Every chart that changes over time has **▶ Play**, **❚❚ Pause** and **▶ Resume** buttons and a time slider underneath it.
 - Play always starts from the beginning; Resume continues from where you paused. Drag the slider to jump to any moment.
 
+**Sandbox and experiments**
+- **Lab mode: Sandbox** (the default) has no goal and no score. Change anything and watch the system respond.
+- In the **Sandbox** tab, press **Record this run** to save the current settings and results as an experiment.
+  Change something, record again, and compare as many experiments as you like: overlaid graphs, a results table
+  that lists what's different, and a ranking that picks the winner for the goal you choose.
+- **Let the lab run a series** varies one setting over a range for you, so you can find a limit (for example, the smallest chiller that still fills safely).
+- **Save your data** downloads the results table and every time step as CSV, plus an experiment file that loads back into the app later.
+
 **Missions**
 - Set **Lab mode** to **Mission** and pick one. The mission fixes some settings (greyed out) and leaves you the ones to tune.
 - The mission bar shows pass or fail live. Open **Score breakdown and hint** for the details.
@@ -981,6 +1372,8 @@ with T[8]:
 <dt>State of charge (SOC)</dt><dd>How full the tank is, by mass: gas density ÷ density at 70 MPa and 15 °C. 100% is about 5.6 kg in a Mirai.</dd>
 <dt>SAE J2601</dt><dd>The industry standard for hydrogen car refueling. It sets the limits used here: gas 85 °C max, −40 °C min, 87.5 MPa max.</dd>
 <dt>Precooling</dt><dd>Chilling the hydrogen (to −40 °C at a standard station) before it enters the car, so the tank doesn't overheat.</dd>
+<dt>Cooling capacity</dt><dd>The most heat the precooler can pull out of the gas, in kW. If a high flow needs more than that, the gas leaves warmer than the setpoint.</dd>
+<dt>Flow limit</dt><dd>A cap on the dispenser's mass flow in grams per second. Capping the flow can turn a dangerous wide-open fill into a safe one.</dd>
 <dt>Ramp rate</dt><dd>How fast the station raises the tank pressure, in MPa per minute. Faster means a quicker fill but a hotter tank.</dd>
 <dt>Adaptive controller</dt><dd>Watches the tank temperature, predicts it 20 s ahead, and speeds up or slows the fill to stay under a setpoint.</dd>
 <dt>Type IV tank</dt><dd>A plastic (polymer) liner wrapped in carbon fiber. The liner touches the gas; the carbon shell carries the pressure.</dd>
