@@ -72,7 +72,17 @@ class Vehicle:
 VEHICLES = {
     "mirai": Vehicle("Toyota Mirai (2nd gen)", capacity_kg=5.6, n_tanks=3),
     "mirai1": Vehicle("Toyota Mirai (1st gen)", capacity_kg=4.6, n_tanks=2),
+    "nexo": Vehicle("Hyundai Nexo (1st gen)", capacity_kg=6.33, n_tanks=3),     # Hyundai: 6.33 kg, 156.6 L, 3 tanks
+    "custom": Vehicle("Custom tank system", capacity_kg=5.0, n_tanks=2),
 }
+
+
+def vehicle_from_ui(key: str, custom_kg: float = 5.0, custom_tanks: int = 2) -> Vehicle:
+    """A preset, or a custom tank system sized from its hydrogen capacity and number of tanks."""
+    if key == "custom":
+        return Vehicle(f"Custom ({custom_kg:g} kg in {int(custom_tanks)} tanks)", capacity_kg=float(custom_kg),
+                       n_tanks=int(custom_tanks))
+    return VEHICLES[key]
 
 
 @dataclass(frozen=True)
