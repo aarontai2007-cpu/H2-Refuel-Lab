@@ -2,7 +2,7 @@
 from dataclasses import replace
 
 from .model import FAULT_LABELS, Fault, Params
-from .vehicles import C_TO_K, VEHICLES, Station
+from .vehicles import C_TO_K, VEHICLES, Station, vehicle_from_ui
 
 FAULT_BY_LABEL = {v: k for k, v in FAULT_LABELS.items()}
 FILL_FAULTS = ["None"] + list(FAULT_LABELS.values())
@@ -36,7 +36,7 @@ def params_from_ui(v: dict) -> Params:
     if not fill and control == "ramp":
         control = "manual"
     return Params(
-        mode="fill" if fill else "defuel", eos=v["eos"], vehicle=VEHICLES[v["vehicle"]], station=st,
+        mode="fill" if fill else "defuel", eos=v["eos"], vehicle=vehicle_from_ui(v["vehicle"], v.get("custom_kg", 5.0), v.get("custom_tanks", 2)), station=st,
         T_amb=v["T_amb_C"] + C_TO_K, P0=v["P0_MPa"] * 1e6, control=control,
         opening=v["opening_pct"] / 100, ramp_rate=v["ramp_rate"] * 1e6 / 60,
         T_setpoint=v["T_setpoint_C"] + C_TO_K, T_setpoint_low=v["T_setpoint_low_C"] + C_TO_K,
@@ -44,6 +44,7 @@ def params_from_ui(v: dict) -> Params:
         P_max=v["P_max_MPa"] * 1e6, soak_time=v["soak_min"] * 60.0, faults=faults,
         valve_type=v.get("valve_type", "linear"), inlet=v.get("inlet", "axial"), prv=bool(v.get("prv", False)),
         prv_set=v.get("prv_set_MPa", 85.0) * 1e6, fallback_rate=v.get("fallback_rate", 10.0) * 1e6 / 60,
+        chill_cap=v.get("chill_kW", 100.0) * 1e3, mdot_max=v.get("mdot_max_gps", 100.0) / 1e3,
     )
 
 
