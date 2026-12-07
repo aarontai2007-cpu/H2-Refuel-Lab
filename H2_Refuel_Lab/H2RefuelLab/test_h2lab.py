@@ -35,3 +35,24 @@ def test_every_mission_is_winnable():
         m = MISSION_BY_KEY[k]
         r = simulate(params_from_ui(dict(m.values, **tweak)), n_out=150)
         assert m.score(r).passed, k
+
+
+def test_station_limits_and_vehicles():
+    """Defaults leave the baseline unchanged; a small chiller warms the inlet gas and slows the fill;
+    a flow cap holds the flow; every vehicle and a custom tank conserve mass and energy."""
+    from h2lab.missions import BASE
+    from h2lab.scenario import params_from_ui
+    from h2lab.model import simulate
+    from h2lab.validation import conservation
+    base = simulate(params_from_ui(dict(BASE)))
+    weak = simulate(params_from_ui(dict(BASE, chill_kW=20.0)))
+    assert weak.a["T_in"].max() > base.a["T_in"].max() + 20
+    assert weak.t_end_process > base.t_end_process + 60
+    assert weak.stop_reason == "target reached"
+    capped = simulate(params_from_ui(dict(BASE, control="manual", mdot_max_gps=40.0)))
+    assert capped.a["mdot_in"].max() <= 0.040 + 1e-9
+    assert capped.stop_reason == "target reached"
+    for v in ("mirai1", "nexo", "custom"):
+        r = simulate(params_from_ui(dict(BASE, vehicle=v, custom_kg=8.0, custom_tanks=4)))
+        res = conservation(r)
+        assert max(abs(x) for x in res.values() if isinstance(x, float)) < 1e-9, (v, res)
