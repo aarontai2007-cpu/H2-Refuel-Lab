@@ -13,6 +13,7 @@ BASE = dict(
     T_max_C=85, T_min_C=-40, P_max_MPa=87.5, soak_min=0,
     fault="None", fault_time=60, fault_value=15.0,
     valve_type="linear", inlet="axial", prv=False, prv_set_MPa=85.0, fallback_rate=10.0,
+    chill_kW=100.0, mdot_max_gps=100.0, custom_kg=5.0, custom_tanks=2,
 )
 
 
