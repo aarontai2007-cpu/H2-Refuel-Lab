@@ -563,3 +563,83 @@ def animate_path(fig, t, name="Process path", **kw):
     """Animate one named trace (a state-diagram path) along the run's time array."""
     i = next(j for j, tr in enumerate(fig.data) if tr.name == name)
     return animate(fig, {i: t}, **kw)
+
+
+# ---- Sandbox: compare many experiments ---------------------------------------------
+# Six categorical colors, validated together on the dark panel (lightness, chroma,
+# colorblind separation, contrast). Each experiment keeps its color for life.
+EXP_COLORS = [BLUE, ORANGE, GREEN, VIOLET, GOLD, "#E0609B"]
+
+SANDBOX_METRICS = {
+    "Gas temperature (°C)": lambda r: r.T_C,
+    "Hottest spot (°C)": lambda r: r.a["T_hot"] - C_TO_K,
+    "Tank pressure (MPa)": lambda r: r.P_MPa,
+    "State of charge (%)": lambda r: r.a["soc"] * 100,
+    "Mass flow (g/s)": lambda r: (r.a["mdot_in"] + r.a["mdot_out"]) * 1000,
+    "Gas entering the tank (°C)": lambda r: r.a["T_in"] - C_TO_K,
+    "Chiller electricity (kW)": lambda r: r.a["q_cool"] / 1000,
+    "Liner temperature (°C)": lambda r: r.a["Tw"] - C_TO_K,
+}
+
+
+def fig_compare(runs, metrics):
+    """runs: list of (label, Result, color, dash). One panel per metric, every run overlaid."""
+    n = len(metrics)
+    cols = 2 if n > 1 else 1
+    rows = (n + cols - 1) // cols
+    fig = make_subplots(rows=rows, cols=cols, shared_xaxes=False, vertical_spacing=0.16 if rows > 1 else 0.1,
+                        horizontal_spacing=0.09, subplot_titles=tuple(metrics))
+    for k, met in enumerate(metrics):
+        rr, cc = k // cols + 1, k % cols + 1
+        for lab, r, color, dash in runs:
+            fig.add_trace(go.Scatter(x=r.t, y=SANDBOX_METRICS[met](r), name=lab, legendgroup=lab, showlegend=(k == 0),
+                                     line=dict(color=color, width=2.5 if dash == "solid" else 2, dash=dash),
+                                     hovertemplate=f"{lab}<br>%{{y:.2f}}<extra></extra>"), rr, cc)
+        p = runs[0][1].params
+        if met in ("Gas temperature (°C)", "Hottest spot (°C)"):
+            fig.add_hline(y=p.T_max - C_TO_K, line=dict(color=TRIP, dash="dash", width=1), row=rr, col=cc)
+        if met == "Tank pressure (MPa)":
+            fig.add_hline(y=p.P_max / 1e6, line=dict(color=TRIP, dash="dash", width=1), row=rr, col=cc)
+        fig.update_xaxes(title_text="Time (s)", row=rr, col=cc)
+    return style(fig, 300 + 260 * rows)
+
+
+def fig_rank(rows, key, label, lower_is_better=True):
+    """Horizontal bars ranking the experiments on one result. Tripped runs are drawn hollow."""
+    # finished runs first, best at the top; runs that tripped or stopped early go to the bottom
+    order = sorted(rows, key=lambda x: (not x["ok"], x[key] if lower_is_better else -x[key]))
+    fig = go.Figure()
+    for x in order:
+        ok = x["ok"]
+        fig.add_trace(go.Bar(y=[x["name"]], x=[x[key]], orientation="h", showlegend=False,
+                             marker=dict(color=x["color"] if ok else "rgba(0,0,0,0)", line=dict(color=x["color"], width=2)),
+                             text=[f"{x[key]:.1f}" + ("" if ok else "  (tripped or not full)")], textposition="outside",
+                             textfont=dict(color=INK), cliponaxis=False,
+                             hovertemplate=f"{x['name']}: %{{x:.2f}}<extra></extra>"))
+    fig.update_yaxes(autorange="reversed", showgrid=False)
+    fig.update_xaxes(title_text=label, rangemode="tozero")
+    fig.update_layout(bargap=0.35)
+    return style(fig, 120 + 46 * len(order), legend=False)
+
+
+def fig_param_sweep(rows, xlabel):
+    """One-setting experiment: fill time and hottest gas vs the setting; trips marked with an x."""
+    fig = make_subplots(rows=1, cols=2, horizontal_spacing=0.1,
+                        subplot_titles=("Time until full or stopped (s)", "Hottest gas (°C)"))
+    xs = [x["x"] for x in rows]
+    ok = [x["ok"] for x in rows]
+    for c, key, color in ((1, "time", BLUE), (2, "peak", ORANGE)):
+        ys = [x[key] for x in rows]
+        fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", line=dict(color=color, width=2), showlegend=False,
+                                 hoverinfo="skip"), 1, c)
+        fig.add_trace(go.Scatter(x=[a for a, o in zip(xs, ok) if o], y=[b for b, o in zip(ys, ok) if o], mode="markers",
+                                 marker=dict(size=10, color=color, line=dict(color=PANEL, width=2)),
+                                 name="Finished safely", legendgroup="ok", showlegend=(c == 1),
+                                 hovertemplate=f"{xlabel}: %{{x}}<br>%{{y:.1f}}<extra></extra>"), 1, c)
+        fig.add_trace(go.Scatter(x=[a for a, o in zip(xs, ok) if not o], y=[b for b, o in zip(ys, ok) if not o],
+                                 mode="markers", marker=dict(size=12, color=TRIP, symbol="x"),
+                                 name="Tripped or not full", legendgroup="bad", showlegend=(c == 1),
+                                 hovertemplate=f"{xlabel}: %{{x}}<br>%{{y:.1f}}<extra></extra>"), 1, c)
+        fig.update_xaxes(title_text=xlabel, row=1, col=c)
+    fig.add_hline(y=rows[0]["T_max"], line=dict(color=TRIP, dash="dash", width=1), row=1, col=2)
+    return style(fig, 380)
