@@ -733,7 +733,7 @@ with T[4]:
 
 # ---- Strategy lab --------------------------------------------------------------
 with T[5]:
-    intro("Three ways to control the same fill, side by side, plus a 64-run design sweep that shows the trade-off between "
+    intro("Three ways to control the same fill, side by side, plus a 63-run design sweep that shows the trade-off between "
           "fill time and chiller energy.",
           "press <b>Run the design sweep</b>, then hover over the dots on the right chart to see each design.")
     st.markdown("#### Same car, same station, different brains")
@@ -764,12 +764,12 @@ with T[5]:
 
     if fill:
         st.markdown("#### Design sweep: how cold, how fast?")
-        st.markdown('<p class="note">Runs 64 complete fills: every combination of precooling temperature (7 levels) and '
+        st.markdown('<p class="note">Runs 63 complete fills: every combination of precooling temperature (7 levels) and '
                     'ramp rate (8 levels), plus the adaptive controller at each precooling level. Uses your car, ambient, '
                     'starting pressure, limits and gas model.</p>', unsafe_allow_html=True)
         sweep_key = key_of(dict(UI, control="ramp", fault="None", soak_min=0))
         if st.button("Run the design sweep (about 10 s)", type="primary") or ss.get("sweep_key") == sweep_key:
-            with st.spinner("Running 64 fills…"):
+            with st.spinner("Running 63 fills…"):
                 rows_s, front = run_sweep(sweep_key)
             ss.sweep_key = sweep_key
             c1, c2 = st.columns(2)
